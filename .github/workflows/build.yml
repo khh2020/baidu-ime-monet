@@ -113,7 +113,7 @@ jobs:
           import android.view.ViewOutlineProvider;
           import android.view.Window;
           import android.view.WindowManager;
-          import android.view.inputmethod.InputMethodService;
+          import android.inputmethodservice.InputMethodService;
 
           import de.robv.android.xposed.IXposedHookLoadPackage;
           import de.robv.android.xposed.XC_MethodHook;
