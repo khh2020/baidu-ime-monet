@@ -435,7 +435,6 @@ jobs:
 
           import java.lang.reflect.Method;
           import java.util.ArrayDeque;
-          import java.util.HashSet;
           import java.util.Locale;
           import java.util.Set;
           import java.util.concurrent.ConcurrentHashMap;
@@ -539,7 +538,6 @@ jobs:
                   if (ctx != null && sAppRes == null) sAppRes = ctx.getResources();
 
                   boolean loaded = false;
-                  // 1. ContentProvider.call（跨进程读取设置最稳）
                   try {
                       if (ctx != null) {
                           Bundle b = ctx.getContentResolver().call(SETTINGS_URI, "get", null, null);
@@ -554,7 +552,6 @@ jobs:
                       }
                   } catch (Throwable ignored) {}
 
-                  // 2. XSharedPreferences 回退
                   if (!loaded) {
                       try {
                           XSharedPreferences xsp = new XSharedPreferences(MODULE_PKG, SettingsProvider.PREFS);
@@ -636,6 +633,24 @@ jobs:
                   return fallback;
               }
 
+              private static int[] reflectIntArray(ColorStateList csl, String methodName) {
+                  try {
+                      Method m = ColorStateList.class.getMethod(methodName);
+                      Object o = m.invoke(csl);
+                      if (o instanceof int[]) return (int[]) o;
+                  } catch (Throwable ignored) {}
+                  return null;
+              }
+
+              private static int[][] reflectStates(ColorStateList csl) {
+                  try {
+                      Method m = ColorStateList.class.getMethod("getStates");
+                      Object o = m.invoke(csl);
+                      if (o instanceof int[][]) return (int[][]) o;
+                  } catch (Throwable ignored) {}
+                  return null;
+              }
+
               private static void hookColors() {
                   XC_MethodHook resourceHook = new XC_MethodHook() {
                       @Override protected void afterHookedMethod(MethodHookParam param) {
@@ -646,8 +661,8 @@ jobs:
                           } else if (res instanceof ColorStateList) {
                               ColorStateList csl = (ColorStateList) res;
                               try {
-                                  int[] colors = csl.getColors();
-                                  int[][] states = csl.getStates();
+                                  int[] colors = reflectIntArray(csl, "getColors");
+                                  int[][] states = reflectStates(csl);
                                   if (colors != null && states != null && colors.length == states.length) {
                                       int[] mapped = new int[colors.length];
                                       for (int i = 0; i < colors.length; i++) mapped[i] = mapColor(colors[i]);
@@ -791,14 +806,13 @@ jobs:
               }
 
               private static int getKeyLayerAlpha() {
-                  // 70% 设置 -> 约 195 alpha，既有玻璃透明感又保证文字可读
                   int a = (int) (110 + (255 - 110) * (Math.max(30, Math.min(90, sGlassAlpha)) / 90f));
                   return Math.max(140, Math.min(230, a));
               }
 
               private static void drawKeyGlass(Canvas canvas, View v, int w, int h) {
                   Resources res = v.getResources();
-                  float radius = Math.min(dp(res, 12), Math.min(w, h) * 0.18f);
+                  float radius = Math.min((float) dp(res, 12), Math.min(w, h) * 0.18f);
                   RectF rect = new RectF(0f, 0f, (float) w, (float) h);
 
                   if (sMonet) {
@@ -823,7 +837,7 @@ jobs:
 
                       Paint sp = new Paint(Paint.ANTI_ALIAS_FLAG);
                       sp.setStyle(Paint.Style.STROKE);
-                      sp.setStrokeWidth(Math.max(1f, dp(res, 1.1f)));
+                      sp.setStrokeWidth(Math.max(1f, (float) dp(res, 1)));
                       sp.setColor(sDarkMode ? 0x55FFFFFF : 0x99FFFFFF);
                       canvas.drawRoundRect(new RectF(0.7f, 0.7f, w - 0.7f, h - 0.7f),
                           radius, radius, sp);
@@ -899,7 +913,7 @@ jobs:
                       float h = hsv[0], s = hsv[1], v = hsv[2];
 
                       if (s > 0.16f) {
-                          int targetBase = sPrimary;
+                          int targetBase;
                           if (h >= 35f && h < 150f) {
                               targetBase = blend(sPrimary, sSecondary, 0.65f);
                           } else if (h >= 150f && h < 290f) {
@@ -1014,7 +1028,6 @@ jobs:
                       }
 
                       if (!sMonet && !sGlass) {
-                          // 两个开关都关：尽量恢复默认
                           w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
                           decor.setBackground(null);
                           return;
@@ -1036,7 +1049,6 @@ jobs:
                           decorBg.setStroke(Math.max(1, dp(res, 1)),
                               withAlpha(sDarkMode ? Color.WHITE : sPrimary, sDarkMode ? 55 : 90));
                       } else {
-                          // 仅莫奈开：不透明莫奈表面，明显换色
                           decorBg = new GradientDrawable(
                               GradientDrawable.Orientation.TOP_BOTTOM,
                               new int[]{monetSurface, blend(monetSurface, base, 0.25f)});
