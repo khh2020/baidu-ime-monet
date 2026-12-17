@@ -75,8 +75,8 @@ jobs:
                   applicationId "com.baidu.monet.glass"
                   minSdk 26
                   targetSdk 33
-                  versionCode 4
-                  versionName "4.0"
+                  versionCode 6
+                  versionName "6.0"
               }
 
               signingConfigs {
@@ -95,12 +95,8 @@ jobs:
               }
 
               buildTypes {
-                  debug {
-                      signingConfig signingConfigs.debug
-                  }
-                  release {
-                      signingConfig signingConfigs.release
-                  }
+                  debug { signingConfig signingConfigs.debug }
+                  release { signingConfig signingConfigs.release }
               }
 
               compileOptions {
@@ -120,15 +116,16 @@ jobs:
               <application
                   android:label="百度莫奈液态玻璃"
                   android:allowBackup="false"
-                  android:theme="@android:style/Theme.Material.Light.NoActionBar">
+                  android:hardwareAccelerated="true"
+                  android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
                   <meta-data android:name="xposedmodule" android:value="true" />
-                  <meta-data android:name="xposeddescription" android:value="百度输入法定制版 莫奈取色 + 液态玻璃" />
+                  <meta-data android:name="xposeddescription" android:value="百度输入法定制版 动态莫奈 + 液态玻璃 v6" />
                   <meta-data android:name="xposedminversion" android:value="93" />
 
                   <activity
                       android:name=".MainActivity"
                       android:exported="true"
-                      android:launchMode="singleTop">
+                      android:configChanges="orientation|screenSize|keyboardHidden|uiMode">
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN" />
                           <category android:name="android.intent.category.LAUNCHER" />
@@ -139,8 +136,7 @@ jobs:
                       android:name=".SettingsProvider"
                       android:authorities="com.baidu.monet.glass.settings"
                       android:exported="true"
-                      android:enabled="true"
-                      android:grantUriPermissions="true" />
+                      android:enabled="true" />
               </application>
           </manifest>
           EOF
@@ -165,15 +161,11 @@ jobs:
               public static final String AUTH = "com.baidu.monet.glass.settings";
               public static final String PREFS = "settings";
 
-              @Override
-              public boolean onCreate() {
-                  return true;
-              }
+              @Override public boolean onCreate() { return true; }
 
               private SharedPreferences sp() {
                   Context c = getContext();
-                  if (c == null) return null;
-                  return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+                  return c == null ? null : c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
               }
 
               @Override
@@ -226,20 +218,66 @@ jobs:
           import android.content.Context;
           import android.content.SharedPreferences;
           import android.graphics.Color;
+          import android.graphics.Typeface;
+          import android.graphics.drawable.GradientDrawable;
           import android.os.Bundle;
-          import android.view.View;
+          import android.view.Gravity;
           import android.view.ViewGroup;
-          import android.widget.Button;
           import android.widget.LinearLayout;
           import android.widget.ScrollView;
-          import android.widget.Switch;
           import android.widget.TextView;
 
           public class MainActivity extends Activity {
               private SharedPreferences sp;
+              private TextView rowMonet, rowGlass, rowMode, rowBlur, rowAlpha, rowRestart;
 
               private int dp(int v) {
                   return Math.round(v * getResources().getDisplayMetrics().density);
+              }
+
+              private TextView makeRow(String text, boolean primary) {
+                  TextView tv = new TextView(this);
+                  tv.setText(text);
+                  tv.setTextSize(16);
+                  tv.setTextColor(primary ? Color.WHITE : 0xFF1D1B20);
+                  tv.setGravity(Gravity.CENTER_VERTICAL);
+                  tv.setPadding(dp(16), dp(16), dp(16), dp(16));
+                  GradientDrawable bg = new GradientDrawable();
+                  bg.setColor(primary ? 0xFF6750A4 : Color.WHITE);
+                  bg.setCornerRadius(dp(14));
+                  tv.setBackground(bg);
+                  LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                  lp.setMargins(0, dp(8), 0, 0);
+                  tv.setLayoutParams(lp);
+                  return tv;
+              }
+
+              private void refreshUI() {
+                  boolean monet = sp.getBoolean("monet", true);
+                  boolean glass = sp.getBoolean("glass", true);
+                  int mode = sp.getInt("theme_mode", 0);
+                  int blur = sp.getInt("blur_radius", 36);
+                  int alpha = sp.getInt("glass_alpha", 70);
+
+                  rowMonet.setText("莫奈取色（动态壁纸）    [" + (monet ? "开" : "关") + "]");
+                  rowGlass.setText("液态玻璃（模糊+半透明键帽）    [" + (glass ? "开" : "关") + "]");
+                  String[] modes = new String[]{"跟随系统", "浅色模式", "深色模式"};
+                  rowMode.setText("主题模式：" + modes[Math.max(0, Math.min(2, mode))] + "    [点按切换]");
+                  rowBlur.setText("模糊半径：" + blur + " dp    [点按 +10 / 超60回10]");
+                  rowAlpha.setText("玻璃不透明度：" + alpha + "%    [点按 +5 / 超90回30]");
+              }
+
+              private void restartIme() {
+                  rowRestart.setText("正在重启百度输入法...");
+                  new Thread(() -> {
+                      try {
+                          Runtime.getRuntime().exec(new String[]{"su", "-c", "am force-stop com.baidu.input_oppo"});
+                      } catch (Throwable ignored) {}
+                      runOnUiThread(() -> {
+                          try { rowRestart.setText("已执行重启（有 Root 生效），请重新弹出键盘"); } catch (Throwable ignored) {}
+                      });
+                  }).start();
               }
 
               @Override
@@ -256,51 +294,68 @@ jobs:
                       root.setPadding(dp(18), dp(24), dp(18), dp(30));
 
                       TextView title = new TextView(this);
-                      title.setText("百度莫奈液态玻璃 v4");
+                      title.setText("百度莫奈液态玻璃 v6");
                       title.setTextSize(22);
                       title.setTextColor(0xFF1D1B20);
-                      title.getPaint().setFakeBoldText(true);
+                      title.setTypeface(Typeface.DEFAULT_BOLD);
                       root.addView(title);
 
                       TextView sub = new TextView(this);
-                      sub.setText("目标：com.baidu.input_oppo\n修改后请强行停止百度输入法再弹键盘生效。");
+                      sub.setText("目标：com.baidu.input_oppo\n适配当前 8.5.302.766 / Android 16\n修改后点底部重启输入法，或手动强行停止再弹键盘。");
                       sub.setTextSize(13);
                       sub.setTextColor(0xFF49454F);
                       sub.setPadding(0, dp(8), 0, dp(10));
                       root.addView(sub);
 
-                      final Switch swMonet = new Switch(this);
-                      swMonet.setText("莫奈取色");
-                      swMonet.setTextSize(16);
-                      swMonet.setChecked(sp.getBoolean("monet", true));
-                      swMonet.setOnCheckedChangeListener((b, v) -> sp.edit().putBoolean("monet", v).apply());
-                      root.addView(swMonet);
+                      rowMonet = makeRow("", false);
+                      rowMonet.setOnClickListener(v -> {
+                          sp.edit().putBoolean("monet", !sp.getBoolean("monet", true)).commit();
+                          refreshUI();
+                      });
+                      root.addView(rowMonet);
 
-                      final Switch swGlass = new Switch(this);
-                      swGlass.setText("液态玻璃");
-                      swGlass.setTextSize(16);
-                      swGlass.setChecked(sp.getBoolean("glass", true));
-                      swGlass.setOnCheckedChangeListener((b, v) -> sp.edit().putBoolean("glass", v).apply());
-                      root.addView(swGlass);
+                      rowGlass = makeRow("", false);
+                      rowGlass.setOnClickListener(v -> {
+                          sp.edit().putBoolean("glass", !sp.getBoolean("glass", true)).commit();
+                          refreshUI();
+                      });
+                      root.addView(rowGlass);
 
-                      final Switch swDark = new Switch(this);
-                      swDark.setText("强制深色模式（不勾选跟随系统）");
-                      swDark.setTextSize(16);
-                      swDark.setChecked(sp.getInt("theme_mode", 0) == 2);
-                      swDark.setOnCheckedChangeListener((b, v) -> sp.edit().putInt("theme_mode", v ? 2 : 0).apply());
-                      root.addView(swDark);
+                      rowMode = makeRow("", false);
+                      rowMode.setOnClickListener(v -> {
+                          int cur = sp.getInt("theme_mode", 0);
+                          sp.edit().putInt("theme_mode", (cur + 1) % 3).commit();
+                          refreshUI();
+                      });
+                      root.addView(rowMode);
 
-                      TextView tip = new TextView(this);
-                      tip.setText("默认：莫奈开 + 液态玻璃开 + 跟随系统深浅色");
-                      tip.setTextSize(13);
-                      tip.setTextColor(0xFF49454F);
-                      tip.setPadding(0, dp(12), 0, dp(12));
-                      root.addView(tip);
+                      rowBlur = makeRow("", false);
+                      rowBlur.setOnClickListener(v -> {
+                          int cur = sp.getInt("blur_radius", 36);
+                          int next = cur + 10;
+                          if (next > 60) next = 10;
+                          sp.edit().putInt("blur_radius", next).commit();
+                          refreshUI();
+                      });
+                      root.addView(rowBlur);
 
-                      Button reset = new Button(this);
-                      reset.setText("恢复默认");
-                      reset.setAllCaps(false);
-                      reset.setTextSize(16);
+                      rowAlpha = makeRow("", false);
+                      rowAlpha.setOnClickListener(v -> {
+                          int cur = sp.getInt("glass_alpha", 70);
+                          int next = cur + 5;
+                          if (next > 90) next = 30;
+                          sp.edit().putInt("glass_alpha", next).commit();
+                          refreshUI();
+                      });
+                      root.addView(rowAlpha);
+
+                      rowRestart = makeRow("重启百度输入法（Root）", true);
+                      rowRestart.setGravity(Gravity.CENTER);
+                      rowRestart.setOnClickListener(v -> restartIme());
+                      root.addView(rowRestart);
+
+                      TextView reset = makeRow("恢复默认（莫奈开 + 玻璃开 + 跟随系统 + 36dp + 70%）", true);
+                      reset.setGravity(Gravity.CENTER);
                       reset.setOnClickListener(v -> {
                           sp.edit()
                               .putBoolean("monet", true)
@@ -308,19 +363,17 @@ jobs:
                               .putInt("theme_mode", 0)
                               .putInt("blur_radius", 36)
                               .putInt("glass_alpha", 70)
-                              .apply();
-                          swMonet.setChecked(true);
-                          swGlass.setChecked(true);
-                          swDark.setChecked(false);
+                              .commit();
+                          refreshUI();
                       });
-                      root.addView(reset, new LinearLayout.LayoutParams(
-                          ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
+                      root.addView(reset);
 
+                      refreshUI();
                       sv.addView(root);
                       setContentView(sv);
                   } catch (Throwable t) {
                       TextView tv = new TextView(this);
-                      tv.setText("加载失败：" + t);
+                      tv.setText("设置页异常：" + t);
                       tv.setTextColor(Color.RED);
                       tv.setPadding(40, 80, 40, 40);
                       setContentView(tv);
@@ -332,13 +385,27 @@ jobs:
           cat > app/src/main/java/com/baidu/monet/glass/MainHook.java << 'EOF'
           package com.baidu.monet.glass;
 
+          import android.app.WallpaperColors;
+          import android.app.WallpaperManager;
+          import android.content.BroadcastReceiver;
           import android.content.Context;
+          import android.content.Intent;
+          import android.content.IntentFilter;
           import android.content.res.ColorStateList;
           import android.content.res.Configuration;
           import android.content.res.Resources;
           import android.content.res.TypedArray;
+          import android.graphics.Canvas;
           import android.graphics.Color;
-          import android.graphics.Outline;
+          import android.graphics.LinearGradient;
+          import android.graphics.Paint;
+          import android.graphics.Path;
+          import android.graphics.PixelFormat;
+          import android.graphics.PorterDuff;
+          import android.graphics.PorterDuffXfermode;
+          import android.graphics.Rect;
+          import android.graphics.RectF;
+          import android.graphics.Shader;
           import android.graphics.drawable.ColorDrawable;
           import android.graphics.drawable.Drawable;
           import android.graphics.drawable.GradientDrawable;
@@ -348,7 +415,6 @@ jobs:
           import android.os.Bundle;
           import android.os.Handler;
           import android.os.Looper;
-          import android.util.DisplayMetrics;
           import android.view.View;
           import android.view.ViewGroup;
           import android.view.ViewOutlineProvider;
@@ -357,7 +423,9 @@ jobs:
           import android.widget.ImageView;
           import android.widget.TextView;
 
+          import java.lang.reflect.Field;
           import java.lang.reflect.Method;
+          import java.util.ArrayDeque;
           import java.util.Locale;
 
           import de.robv.android.xposed.IXposedHookLoadPackage;
@@ -371,9 +439,12 @@ jobs:
               private static final String TARGET_PKG = "com.baidu.input_oppo";
               private static final String MODULE_PKG = "com.baidu.monet.glass";
               private static final String IME_SERVICE = "com.baidu.input_oppo.ImeService";
+              private static final String KEY_VIEW = "com.baidu.input.ime.turbo.KeyView";
               private static final Uri SETTINGS_URI = Uri.parse("content://" + SettingsProvider.AUTH);
 
               private static final ThreadLocal<Boolean> IN_MAP = ThreadLocal.withInitial(() -> false);
+              private static final ThreadLocal<Boolean> IN_KEY_DRAW = ThreadLocal.withInitial(() -> false);
+              private static final ThreadLocal<KeyDrawInfo> KEY_INFO = new ThreadLocal<>();
 
               private static volatile boolean sMonet = true;
               private static volatile boolean sGlass = true;
@@ -382,63 +453,111 @@ jobs:
               private static volatile int sGlassAlpha = 70;
 
               private static volatile Resources sAppRes;
+              private static volatile Context sAppCtx;
+              private static volatile boolean sDarkMode = false;
               private static volatile long sLastPaletteTime = 0;
 
+              private static volatile int sSeed = 0xFF6750A4;
               private static volatile int sPrimary = 0xFF6750A4;
               private static volatile int sPrimaryContainer = 0xFFEADDFF;
               private static volatile int sSecondaryContainer = 0xFFE8DEF8;
               private static volatile int sSurfaceLight = 0xFFFEF7FF;
               private static volatile int sSurfaceDark = 0xFF2B2930;
+              private static volatile int sSurfaceVariantLight = 0xFFE7E0EC;
+              private static volatile int sSurfaceVariantDark = 0xFF49454F;
               private static volatile int sOnSurfaceLight = 0xFF1D1B20;
               private static volatile int sOnSurfaceDark = 0xFFE6E1E5;
-              private static volatile boolean sDarkMode = false;
+
+              private static class KeyDrawInfo {
+                  int saveCount;
+                  int w;
+                  int h;
+                  View view;
+              }
 
               @Override
               public void handleLoadPackage(final XC_LoadPackage.LoadPackageParam lpparam) {
                   if (!TARGET_PKG.equals(lpparam.packageName)) return;
-                  XposedBridge.log("BaiduMonetGlass v4: hooked " + lpparam.packageName);
+                  XposedBridge.log("BaiduMonetGlass v6: hooked " + lpparam.packageName);
 
-                  hookSafeColors();
+                  hookAppContext(lpparam.classLoader);
+                  hookColorResources();
+                  hookKeyCanvas();
                   hookImeLifecycle(lpparam.classLoader);
+              }
+
+              private static void hookAppContext(ClassLoader cl) {
+                  try {
+                      XposedHelpers.findAndHookMethod(
+                          "android.app.Application", cl, "attach",
+                          Context.class, new XC_MethodHook() {
+                              @Override protected void afterHookedMethod(MethodHookParam param) {
+                                  Context ctx = (Context) param.args[0];
+                                  if (ctx != null && TARGET_PKG.equals(ctx.getPackageName())) {
+                                      sAppCtx = ctx;
+                                      sAppRes = ctx.getResources();
+                                      refreshSettings(ctx);
+                                      registerWallpaperReceiver(ctx);
+                                  }
+                              }
+                          });
+                  } catch (Throwable t) { XposedBridge.log(t); }
+              }
+
+              private static void registerWallpaperReceiver(Context ctx) {
+                  try {
+                      IntentFilter filter = new IntentFilter();
+                      filter.addAction(Intent.ACTION_WALLPAPER_CHANGED);
+                      filter.addAction(Intent.ACTION_CONFIGURATION_CHANGED);
+                      ctx.registerReceiver(new BroadcastReceiver() {
+                          @Override public void onReceive(Context context, Intent intent) {
+                              refreshPalette(true);
+                          }
+                      }, filter);
+                  } catch (Throwable ignored) {}
               }
 
               private static void hookImeLifecycle(ClassLoader cl) {
                   Class<?> imeCls = XposedHelpers.findClassIfExists(IME_SERVICE, cl);
                   if (imeCls == null) {
-                      XposedBridge.log("BaiduMonetGlass v4: ImeService not found");
+                      XposedBridge.log("BaiduMonetGlass v6: ImeService not found");
                       return;
                   }
-                  XC_MethodHook lifecycleHook = new XC_MethodHook() {
+
+                  XC_MethodHook hook = new XC_MethodHook() {
                       @Override protected void afterHookedMethod(MethodHookParam param) {
                           if (param.thisObject instanceof InputMethodService) {
                               InputMethodService ime = (InputMethodService) param.thisObject;
                               refreshSettings(ime);
-                              scheduleGlass(ime, 150);
+                              scheduleGlass(ime, 120);
                           }
                       }
                   };
 
-                  String[] targets = new String[]{
+                  String[] names = new String[]{
                       "onWindowShown", "onStartInputView", "onStartInputViewRestarting",
                       "initSoftKeyboardView", "initViews", "reloadSkin", "onStartInput"
                   };
-                  int hooked = 0;
+                  int count = 0;
                   for (Method m : imeCls.getDeclaredMethods()) {
-                      for (String target : targets) {
-                          if (m.getName().equals(target) || m.getName().startsWith(target)) {
+                      for (String name : names) {
+                          if (m.getName().equals(name) || m.getName().startsWith(name)) {
                               try {
-                                  XposedBridge.hookMethod(m, lifecycleHook);
-                                  hooked++;
+                                  XposedBridge.hookMethod(m, hook);
+                                  count++;
                               } catch (Throwable ignored) {}
                               break;
                           }
                       }
                   }
-                  XposedBridge.log("BaiduMonetGlass v4: lifecycle hooked = " + hooked);
+                  XposedBridge.log("BaiduMonetGlass v6: lifecycle hooked = " + count);
               }
 
               private static void refreshSettings(Context ctx) {
-                  if (ctx != null && sAppRes == null) sAppRes = ctx.getResources();
+                  if (ctx != null && sAppRes == null) {
+                      sAppCtx = ctx;
+                      sAppRes = ctx.getResources();
+                  }
 
                   boolean loaded = false;
                   try {
@@ -481,38 +600,64 @@ jobs:
                   long now = System.currentTimeMillis();
                   if (!force && now - sLastPaletteTime < 4000 && sLastPaletteTime != 0) return;
                   sLastPaletteTime = now;
+
                   boolean prev = Boolean.TRUE.equals(IN_MAP.get());
                   IN_MAP.set(true);
                   try {
-                      Resources sys = Resources.getSystem();
-                      sPrimary = getSysColor(sys, "system_accent1_500", 0xFF6750A4);
-                      int pc = getSysColor(sys, "system_accent1_100", 0);
-                      sPrimaryContainer = pc != 0 ? pc : deriveContainer(sPrimary);
-                      int sc = getSysColor(sys, "system_accent2_100", 0);
-                      sSecondaryContainer = sc != 0 ? sc : deriveContainer(sPrimary);
-                      sSurfaceLight = getSysColor(sys, "system_neutral1_50", 0xFFFEF7FF);
-                      sSurfaceDark = getSysColor(sys, "system_neutral1_800", 0xFF2B2930);
-                      sOnSurfaceLight = getSysColor(sys, "system_neutral1_900", 0xFF1D1B20);
-                      sOnSurfaceDark = getSysColor(sys, "system_neutral1_50", 0xFFE6E1E5);
+                      int seed = 0;
+                      try {
+                          if (sAppCtx != null) {
+                              WallpaperManager wm = (WallpaperManager) sAppCtx.getSystemService(Context.WALLPAPER_SERVICE);
+                              if (wm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                  WallpaperColors wc = wm.getWallpaperColors(WallpaperManager.FLAG_SYSTEM);
+                                  if (wc != null && wc.getPrimaryColor() != null) {
+                                      seed = wc.getPrimaryColor().toArgb();
+                                  }
+                              }
+                          }
+                      } catch (Throwable ignored) {}
+
+                      if (seed == 0 || Color.alpha(seed) == 0) {
+                          Resources sys = Resources.getSystem();
+                          int id = sys.getIdentifier("system_accent1_500", "color", "android");
+                          if (id != 0) seed = sys.getColor(id);
+                      }
+                      if (seed == 0 || Color.alpha(seed) == 0) seed = 0xFF6750A4;
+                      sSeed = seed;
+
+                      float[] hsv = new float[3];
+                      Color.colorToHSV(seed, hsv);
+                      float h = hsv[0];
+
+                      float[] p = new float[]{h, 0.65f, 0.72f};
+                      sPrimary = Color.HSVToColor(p);
+
+                      float[] pc = new float[]{h, 0.30f, 0.93f};
+                      sPrimaryContainer = Color.HSVToColor(pc);
+
+                      float[] sc = new float[]{(h + 55f) % 360f, 0.22f, 0.92f};
+                      sSecondaryContainer = Color.HSVToColor(sc);
+
+                      float[] sl = new float[]{h, 0.06f, 0.98f};
+                      sSurfaceLight = Color.HSVToColor(sl);
+
+                      float[] sd = new float[]{h, 0.14f, 0.16f};
+                      sSurfaceDark = Color.HSVToColor(sd);
+
+                      float[] svl = new float[]{h, 0.08f, 0.90f};
+                      sSurfaceVariantLight = Color.HSVToColor(svl);
+
+                      float[] svd = new float[]{h, 0.12f, 0.30f};
+                      sSurfaceVariantDark = Color.HSVToColor(svd);
+
+                      float[] ol = new float[]{h, 0.10f, 0.12f};
+                      sOnSurfaceLight = Color.HSVToColor(ol);
+
+                      float[] od = new float[]{h, 0.05f, 0.92f};
+                      sOnSurfaceDark = Color.HSVToColor(od);
                   } finally {
                       IN_MAP.set(prev);
                   }
-              }
-
-              private static int deriveContainer(int primary) {
-                  float[] hsv = new float[3];
-                  Color.colorToHSV(primary, hsv);
-                  hsv[1] = Math.min(hsv[1], 0.36f);
-                  hsv[2] = 0.93f;
-                  return Color.HSVToColor(hsv);
-              }
-
-              private static int getSysColor(Resources sys, String name, int fallback) {
-                  try {
-                      int id = sys.getIdentifier(name, "color", "android");
-                      if (id != 0) return sys.getColor(id);
-                  } catch (Throwable ignored) {}
-                  return fallback;
               }
 
               private static int[] reflectIntArray(ColorStateList csl, String methodName) {
@@ -533,13 +678,13 @@ jobs:
                   return null;
               }
 
-              private static void hookSafeColors() {
-                  XC_MethodHook resourceHook = new XC_MethodHook() {
+              private static void hookColorResources() {
+                  XC_MethodHook resHook = new XC_MethodHook() {
                       @Override protected void afterHookedMethod(MethodHookParam param) {
                           if (!sMonet) return;
                           Object res = param.getResult();
                           if (res instanceof Integer) {
-                              param.setResult(mapColor((Integer) res));
+                              param.setResult(mapResourceColor((Integer) res));
                           } else if (res instanceof ColorStateList) {
                               ColorStateList csl = (ColorStateList) res;
                               try {
@@ -547,37 +692,27 @@ jobs:
                                   int[][] states = reflectStates(csl);
                                   if (colors != null && states != null && colors.length == states.length) {
                                       int[] mapped = new int[colors.length];
-                                      for (int i = 0; i < colors.length; i++) mapped[i] = mapColor(colors[i]);
+                                      for (int i = 0; i < colors.length; i++) mapped[i] = mapResourceColor(colors[i]);
                                       param.setResult(new ColorStateList(states, mapped));
                                   } else {
-                                      param.setResult(ColorStateList.valueOf(mapColor(csl.getDefaultColor())));
+                                      param.setResult(ColorStateList.valueOf(mapResourceColor(csl.getDefaultColor())));
                                   }
                               } catch (Throwable t) {
-                                  param.setResult(ColorStateList.valueOf(mapColor(csl.getDefaultColor())));
+                                  param.setResult(ColorStateList.valueOf(mapResourceColor(csl.getDefaultColor())));
                               }
                           }
                       }
                   };
 
                   try {
-                      XposedHelpers.findAndHookMethod(Resources.class, "getColor", int.class, resourceHook);
-                      XposedHelpers.findAndHookMethod(Resources.class, "getColor", int.class, Resources.Theme.class, resourceHook);
-                      XposedHelpers.findAndHookMethod(Resources.class, "getColorStateList", int.class, resourceHook);
-                      XposedHelpers.findAndHookMethod(Resources.class, "getColorStateList", int.class, Resources.Theme.class, resourceHook);
-                      XposedHelpers.findAndHookMethod(Context.class, "getColor", int.class, resourceHook);
-                      XposedHelpers.findAndHookMethod(Context.class, "getColorStateList", int.class, resourceHook);
-                      XposedHelpers.findAndHookMethod(TypedArray.class, "getColor", int.class, int.class, resourceHook);
-                      XposedHelpers.findAndHookMethod(TypedArray.class, "getColorStateList", int.class, resourceHook);
-                  } catch (Throwable t) { XposedBridge.log(t); }
-
-                  try {
-                      XposedHelpers.findAndHookMethod(Color.class, "parseColor", String.class, new XC_MethodHook() {
-                          @Override protected void afterHookedMethod(MethodHookParam param) {
-                              if (!sMonet) return;
-                              Object res = param.getResult();
-                              if (res instanceof Integer) param.setResult(mapColor((Integer) res));
-                          }
-                      });
+                      XposedHelpers.findAndHookMethod(Resources.class, "getColor", int.class, resHook);
+                      XposedHelpers.findAndHookMethod(Resources.class, "getColor", int.class, Resources.Theme.class, resHook);
+                      XposedHelpers.findAndHookMethod(Resources.class, "getColorStateList", int.class, resHook);
+                      XposedHelpers.findAndHookMethod(Resources.class, "getColorStateList", int.class, Resources.Theme.class, resHook);
+                      XposedHelpers.findAndHookMethod(Context.class, "getColor", int.class, resHook);
+                      XposedHelpers.findAndHookMethod(Context.class, "getColorStateList", int.class, resHook);
+                      XposedHelpers.findAndHookMethod(TypedArray.class, "getColor", int.class, int.class, resHook);
+                      XposedHelpers.findAndHookMethod(TypedArray.class, "getColorStateList", int.class, resHook);
                   } catch (Throwable t) { XposedBridge.log(t); }
 
                   try {
@@ -586,7 +721,7 @@ jobs:
                               if (!sMonet) return;
                               int c = (Integer) param.args[0];
                               if (Color.alpha(c) == 0) return;
-                              param.args[0] = mapColor(c);
+                              param.args[0] = mapResourceColor(c);
                           }
                       });
                   } catch (Throwable t) { XposedBridge.log(t); }
@@ -597,13 +732,13 @@ jobs:
                               if (!sMonet) return;
                               int c = (Integer) param.args[0];
                               if (Color.alpha(c) == 0) return;
-                              param.args[0] = mapColor(c);
+                              param.args[0] = mapResourceColor(c);
                           }
                       });
                   } catch (Throwable t) { XposedBridge.log(t); }
               }
 
-              private static int mapColor(int color) {
+              private static int mapResourceColor(int color) {
                   if (Boolean.TRUE.equals(IN_MAP.get())) return color;
                   if (!sMonet) return color;
                   int a = Color.alpha(color);
@@ -622,25 +757,25 @@ jobs:
                           if (!sDarkMode) {
                               if (v > 0.72f) {
                                   p[1] = Math.min(p[1], 0.45f);
-                                  p[2] = 0.90f;
+                                  p[2] = 0.88f;
                               } else {
-                                  p[2] = Math.max(0.45f, Math.min(0.74f, v));
+                                  p[2] = Math.max(0.40f, Math.min(0.72f, v));
                               }
                           } else {
                               if (v > 0.72f) {
                                   p[1] = Math.min(p[1], 0.55f);
                                   p[2] = 0.42f;
                               } else {
-                                  p[2] = Math.max(0.60f, Math.min(0.88f, v));
+                                  p[2] = Math.max(0.58f, Math.min(0.86f, v));
                               }
                           }
                           return Color.HSVToColor(a, p);
                       }
 
                       if (!sDarkMode) {
-                          if (v > 0.82f) return withAlpha(blend(sSurfaceLight, sPrimaryContainer, 0.85f), a);
+                          if (v > 0.82f) return withAlpha(blend(sSurfaceLight, sPrimaryContainer, 0.75f), a);
                           if (v < 0.32f) return withAlpha(blend(sOnSurfaceLight, sPrimary, 0.20f), a);
-                          return withAlpha(blend(sSurfaceLight, sSecondaryContainer, 0.75f), a);
+                          return withAlpha(blend(sSurfaceLight, sSecondaryContainer, 0.70f), a);
                       } else {
                           if (v > 0.65f) return withAlpha(blend(sOnSurfaceDark, sPrimaryContainer, 0.20f), a);
                           if (v < 0.35f) return withAlpha(blend(sSurfaceDark, sPrimary, 0.25f), a);
@@ -651,11 +786,205 @@ jobs:
                   }
               }
 
+              private static boolean isKeyView(View v) {
+                  if (v == null) return false;
+                  String name = v.getClass().getName();
+                  if (name.equals(KEY_VIEW)) return true;
+                  String lower = name.toLowerCase(Locale.ROOT);
+                  return lower.contains("turbo.keyview") || lower.contains("keyview");
+              }
+
+              private static void hookKeyCanvas() {
+                  try {
+                      XposedHelpers.findAndHookMethod(View.class, "draw", Canvas.class, new XC_MethodHook() {
+                          @Override protected void beforeHookedMethod(MethodHookParam param) {
+                              try {
+                                  if (!sMonet && !sGlass) return;
+                                  Object obj = param.thisObject;
+                                  if (!(obj instanceof View)) return;
+                                  View v = (View) obj;
+                                  if (!isKeyView(v)) return;
+                                  if (v.getVisibility() != View.VISIBLE) return;
+                                  int w = v.getWidth();
+                                  int h = v.getHeight();
+                                  if (w <= 0 || h <= 0) return;
+                                  Canvas canvas = (Canvas) param.args[0];
+                                  if (canvas == null) return;
+
+                                  KeyDrawInfo info = new KeyDrawInfo();
+                                  info.view = v;
+                                  info.w = w;
+                                  info.h = h;
+                                  info.saveCount = -1;
+
+                                  if (sGlass) {
+                                      Paint layerPaint = new Paint();
+                                      layerPaint.setAlpha(Math.max(120, Math.min(230, (int)(255 * sGlassAlpha / 100f))));
+                                      info.saveCount = canvas.saveLayer(0f, 0f, (float) w, (float) h, layerPaint);
+                                  }
+
+                                  KEY_INFO.set(info);
+                                  IN_KEY_DRAW.set(true);
+                              } catch (Throwable ignored) {
+                                  IN_KEY_DRAW.set(false);
+                              }
+                          }
+
+                          @Override protected void afterHookedMethod(MethodHookParam param) {
+                              try {
+                                  boolean prev = Boolean.TRUE.equals(IN_KEY_DRAW.get());
+                                  IN_KEY_DRAW.set(false);
+                                  KeyDrawInfo info = KEY_INFO.get();
+                                  KEY_INFO.remove();
+                                  if (info == null || info.view == null) return;
+                                  Canvas canvas = (Canvas) param.args[0];
+                                  if (canvas == null) return;
+
+                                  if (sGlass || sMonet) {
+                                      drawKeyOverlay(canvas, info.view, info.w, info.h);
+                                  }
+
+                                  if (info.saveCount >= 0) {
+                                      canvas.restoreToCount(info.saveCount);
+                                  }
+                                  IN_KEY_DRAW.set(prev);
+                              } catch (Throwable ignored) {}
+                          }
+                      });
+                  } catch (Throwable t) { XposedBridge.log(t); }
+
+                  XC_MethodHook shapeHook = new XC_MethodHook() {
+                      @Override protected void beforeHookedMethod(MethodHookParam param) {
+                          try {
+                              if (!Boolean.TRUE.equals(IN_KEY_DRAW.get())) return;
+                              if (!sMonet && !sGlass) return;
+                              for (Object arg : param.args) {
+                                  if (arg instanceof Paint) {
+                                      Paint p = (Paint) arg;
+                                      int c = p.getColor();
+                                      if (Color.alpha(c) == 0) continue;
+                                      p.setColor(mapKeyPaintColor(c));
+                                  }
+                              }
+                          } catch (Throwable ignored) {}
+                      }
+                  };
+
+                  try {
+                      XposedHelpers.findAndHookMethod(Canvas.class, "drawRoundRect", RectF.class, float.class, float.class, Paint.class, shapeHook);
+                  } catch (Throwable ignored) {}
+                  try {
+                      XposedHelpers.findAndHookMethod(Canvas.class, "drawRoundRect", float.class, float.class, float.class, float.class, float.class, float.class, Paint.class, shapeHook);
+                  } catch (Throwable ignored) {}
+                  try {
+                      XposedHelpers.findAndHookMethod(Canvas.class, "drawRect", RectF.class, Paint.class, shapeHook);
+                  } catch (Throwable ignored) {}
+                  try {
+                      XposedHelpers.findAndHookMethod(Canvas.class, "drawRect", float.class, float.class, float.class, float.class, Paint.class, shapeHook);
+                  } catch (Throwable ignored) {}
+                  try {
+                      XposedHelpers.findAndHookMethod(Canvas.class, "drawRect", Rect.class, Paint.class, shapeHook);
+                  } catch (Throwable ignored) {}
+                  try {
+                      XposedHelpers.findAndHookMethod(Canvas.class, "drawPath", Path.class, Paint.class, shapeHook);
+                  } catch (Throwable ignored) {}
+
+                  try {
+                      XposedHelpers.findAndHookMethod(Canvas.class, "drawText", String.class, float.class, float.class, Paint.class, new XC_MethodHook() {
+                          @Override protected void beforeHookedMethod(MethodHookParam param) {
+                              try {
+                                  if (!Boolean.TRUE.equals(IN_KEY_DRAW.get())) return;
+                                  if (!sMonet) return;
+                                  Paint p = (Paint) param.args[3];
+                                  if (p == null) return;
+                                  int c = p.getColor();
+                                  if (Color.alpha(c) == 0) return;
+                                  float[] hsv = new float[3];
+                                  Color.colorToHSV(c, hsv);
+                                  if (sDarkMode && hsv[2] < 0.45f) {
+                                      p.setColor(withAlpha(sOnSurfaceDark, Color.alpha(c)));
+                                  } else if (!sDarkMode && hsv[2] > 0.65f && hsv[1] < 0.2f) {
+                                      p.setColor(withAlpha(sOnSurfaceLight, Color.alpha(c)));
+                                  }
+                              } catch (Throwable ignored) {}
+                          }
+                      });
+                  } catch (Throwable ignored) {}
+              }
+
+              private static int mapKeyPaintColor(int color) {
+                  int a = Color.alpha(color);
+                  if (a == 0) return color;
+                  float[] hsv = new float[3];
+                  Color.colorToHSV(color, hsv);
+                  float s = hsv[1], v = hsv[2];
+
+                  if (s > 0.22f) {
+                      float[] p = new float[3];
+                      Color.colorToHSV(sPrimary, p);
+                      if (!sDarkMode) {
+                          p[2] = Math.max(0.55f, Math.min(0.85f, v));
+                      } else {
+                          p[2] = Math.max(0.55f, Math.min(0.85f, v));
+                      }
+                      int outA = sGlass ? Math.max(120, Math.min(230, (int)(255 * Math.min(90, sGlassAlpha + 10) / 100f))) : a;
+                      return Color.HSVToColor(outA, p);
+                  }
+
+                  if (s < 0.22f && v > 0.68f) {
+                      int base = sDarkMode ? sSurfaceDark : sSurfaceLight;
+                      int tint = sDarkMode
+                          ? blend(base, sPrimaryContainer, 0.30f)
+                          : blend(base, sPrimaryContainer, 0.55f);
+                      int outA;
+                      if (sGlass) {
+                          outA = Math.max(90, Math.min(220, (int)(255 * Math.min(95, sGlassAlpha + 15) / 100f)));
+                      } else {
+                          outA = 235;
+                      }
+                      return withAlpha(tint, outA);
+                  }
+
+                  if (s < 0.25f && v < 0.32f) {
+                      if (sDarkMode) {
+                          return withAlpha(blend(sSurfaceDark, sPrimary, 0.20f), sGlass ? 160 : 235);
+                      }
+                      return withAlpha(blend(sSurfaceVariantLight, sSecondaryContainer, 0.60f), sGlass ? 180 : 235);
+                  }
+
+                  return color;
+              }
+
+              private static void drawKeyOverlay(Canvas canvas, View v, int w, int h) {
+                  Resources res = v.getResources();
+                  float radius = Math.min(dp(res, 12), Math.min(w, h) * 0.18f);
+                  RectF rect = new RectF(0f, 0f, (float) w, (float) h);
+
+                  if (sGlass) {
+                      Paint hp = new Paint(Paint.ANTI_ALIAS_FLAG);
+                      hp.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP));
+                      hp.setShader(new LinearGradient(
+                          0f, 0f, 0f, (float) h,
+                          new int[]{0x55FFFFFF, 0x22FFFFFF, 0x00FFFFFF},
+                          new float[]{0f, 0.42f, 1f},
+                          Shader.TileMode.CLAMP));
+                      canvas.drawRoundRect(rect, radius, radius, hp);
+                      hp.setShader(null);
+
+                      Paint sp = new Paint(Paint.ANTI_ALIAS_FLAG);
+                      sp.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP));
+                      sp.setStyle(Paint.Style.STROKE);
+                      sp.setStrokeWidth(Math.max(1f, (float) dp(res, 1)));
+                      sp.setColor(sDarkMode ? 0x66FFFFFF : 0xAAFFFFFF);
+                      canvas.drawRoundRect(new RectF(0.7f, 0.7f, w - 0.7f, h - 0.7f), radius, radius, sp);
+                  }
+              }
+
               private static int blend(int c1, int c2, float ratio) {
                   ratio = Math.max(0f, Math.min(1f, ratio));
-                  int r = (int) (Color.red(c1) * (1 - ratio) + Color.red(c2) * ratio);
-                  int g = (int) (Color.green(c1) * (1 - ratio) + Color.green(c2) * ratio);
-                  int b = (int) (Color.blue(c1) * (1 - ratio) + Color.blue(c2) * ratio);
+                  int r = (int)(Color.red(c1) * (1 - ratio) + Color.red(c2) * ratio);
+                  int g = (int)(Color.green(c1) * (1 - ratio) + Color.green(c2) * ratio);
+                  int b = (int)(Color.blue(c1) * (1 - ratio) + Color.blue(c2) * ratio);
                   return Color.rgb(
                       Math.max(0, Math.min(255, r)),
                       Math.max(0, Math.min(255, g)),
@@ -675,6 +1004,16 @@ jobs:
                   new Handler(Looper.getMainLooper()).postDelayed(() -> applyGlass(ime, 0), delay);
               }
 
+              private static View getInputViewReflect(InputMethodService ime) {
+                  try {
+                      Field f = InputMethodService.class.getDeclaredField("mInputView");
+                      f.setAccessible(true);
+                      Object o = f.get(ime);
+                      if (o instanceof View) return (View) o;
+                  } catch (Throwable ignored) {}
+                  return null;
+              }
+
               private static void applyGlass(InputMethodService ime, int attempt) {
                   try {
                       if (ime == null || ime.getWindow() == null) return;
@@ -686,11 +1025,16 @@ jobs:
                       View decor = w.getDecorView();
                       if (decor == null) return;
 
-                      if (decor.getWidth() == 0 && attempt < 6) {
+                      View inputView = getInputViewReflect(ime);
+                      if ((inputView == null || inputView.getWidth() == 0) && attempt < 6) {
                           new Handler(Looper.getMainLooper()).postDelayed(
                               () -> applyGlass(ime, attempt + 1), 120);
                           return;
                       }
+
+                      try {
+                          w.setFormat(PixelFormat.TRANSLUCENT);
+                      } catch (Throwable ignored) {}
 
                       WindowManager.LayoutParams lp = w.getAttributes();
                       if (sGlass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -714,99 +1058,82 @@ jobs:
                           } catch (Throwable ignored) {}
                       }
 
-                      if (!sMonet && !sGlass) {
-                          w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-                          decor.setBackgroundColor(Color.TRANSPARENT);
-                          return;
-                      }
-
                       w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
                       decor.setBackgroundColor(Color.TRANSPARENT);
 
-                      if (decor instanceof ViewGroup) {
-                          applySafeTree((ViewGroup) decor, res, 0);
+                      if (inputView == null) return;
+
+                      if (!sMonet && !sGlass) {
+                          inputView.setBackground(null);
+                          return;
                       }
 
-                      decor.requestLayout();
-                      decor.invalidate();
+                      int base = sDarkMode ? sSurfaceDark : sSurfaceLight;
+                      int monetSurface = blend(base, sPrimaryContainer, sDarkMode ? 0.30f : 0.60f);
+                      float topR = dp(res, 20);
+
+                      GradientDrawable bg;
+                      if (sGlass) {
+                          int alpha = Math.max(30, Math.min(140, (int)(sGlassAlpha * 1.2f)));
+                          int top = withAlpha(blend(monetSurface, sPrimaryContainer, 0.25f), alpha);
+                          int bottom = withAlpha(monetSurface, Math.max(20, alpha - 15));
+                          bg = new GradientDrawable(
+                              GradientDrawable.Orientation.TOP_BOTTOM,
+                              new int[]{top, bottom});
+                          bg.setStroke(Math.max(1, dp(res, 1)),
+                              withAlpha(sDarkMode ? Color.WHITE : sPrimary, sDarkMode ? 65 : 100));
+                      } else {
+                          bg = new GradientDrawable(
+                              GradientDrawable.Orientation.TOP_BOTTOM,
+                              new int[]{monetSurface, blend(monetSurface, base, 0.25f)});
+                          bg.setStroke(Math.max(1, dp(res, 1)),
+                              withAlpha(sPrimary, 90));
+                      }
+                      bg.setCornerRadii(new float[]{topR, topR, topR, topR, 0, 0, 0, 0});
+                      inputView.setBackground(bg);
+                      inputView.setClipToOutline(true);
+                      inputView.setOutlineProvider(new ViewOutlineProvider() {
+                          @Override public void getOutline(View view, android.graphics.Outline outline) {
+                              outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), topR);
+                          }
+                      });
+
+                      // 把键盘内部大容器的不透明白底清掉，但绝不碰底部导航小方块
+                      if (inputView instanceof ViewGroup) {
+                          clearBigContainers((ViewGroup) inputView, res, 0);
+                      }
+
+                      inputView.requestLayout();
+                      inputView.invalidate();
                   } catch (Throwable t) {
-                      XposedBridge.log("BaiduMonetGlass v4 applyGlass: " + t);
+                      XposedBridge.log("BaiduMonetGlass v6 applyGlass: " + t);
                   }
               }
 
-              private static void applySafeTree(ViewGroup group, Resources res, int depth) {
-                  if (depth > 14) return;
+              private static void clearBigContainers(ViewGroup group, Resources res, int depth) {
+                  if (depth > 5) return;
+                  int screenW = res.getDisplayMetrics().widthPixels;
                   int count = group.getChildCount();
-                  DisplayMetrics dm = res.getDisplayMetrics();
-                  int screenH = dm.heightPixels;
-
                   for (int i = 0; i < count; i++) {
                       View child = group.getChildAt(i);
                       if (child == null || child.getVisibility() != View.VISIBLE) continue;
-
+                      if (isKeyView(child)) continue;
                       int w = child.getWidth();
                       int h = child.getHeight();
                       if (w <= 0 || h <= 0) continue;
 
-                      int[] loc = new int[2];
-                      child.getLocationOnScreen(loc);
-                      int bottomY = loc[1] + h;
-                      boolean isBottomNav = bottomY > screenH - dp(res, 48) && h < dp(res, 90);
-                      if (isBottomNav) continue;
-
-                      String cls = child.getClass().getName().toLowerCase(Locale.ROOT);
-                      boolean isKeyLike = cls.contains("keyview")
-                          || cls.contains("keyboard$key")
-                          || cls.endsWith(".key")
-                          || (w >= dp(res, 40) && w <= dp(res, 150)
-                              && h >= dp(res, 32) && h <= dp(res, 125)
-                              && !(child instanceof ImageView)
-                              && !(child instanceof ViewGroup));
-
-                      if (child instanceof ViewGroup) {
-                          if (w > dp(res, 180) && h > dp(res, 100)) {
-                              Drawable bg = child.getBackground();
-                              if (bg instanceof ColorDrawable) {
+                      // 只处理宽度接近屏幕宽度的大容器，底部三个小方块不碰
+                      if (child instanceof ViewGroup && w >= screenW * 0.7f && h >= dp(res, 120)) {
+                          Drawable bg = child.getBackground();
+                          if (bg instanceof ColorDrawable) {
+                              int c = ((ColorDrawable) bg).getColor();
+                              if (Color.alpha(c) > 200 && Color.red(c) > 180 && Color.green(c) > 180 && Color.blue(c) > 180) {
                                   child.setBackgroundColor(Color.TRANSPARENT);
                               }
                           }
-                          applySafeTree((ViewGroup) child, res, depth + 1);
-                          continue;
-                      }
-
-                      if (isKeyLike) {
-                          if (sGlass || sMonet) {
-                              int base = sDarkMode ? sSurfaceDark : sSurfaceLight;
-                              int tint = sDarkMode
-                                  ? blend(base, sPrimaryContainer, 0.25f)
-                                  : blend(base, sPrimaryContainer, 0.55f);
-                              int alpha = Math.max(90, Math.min(220,
-                                  (int) (255 * Math.max(35, Math.min(90, sGlassAlpha)) / 100f)));
-                              GradientDrawable g = new GradientDrawable(
-                                  GradientDrawable.Orientation.TOP_BOTTOM,
-                                  new int[]{
-                                      withAlpha(blend(tint, Color.WHITE, sDarkMode ? 0.12f : 0.45f), alpha),
-                                      withAlpha(tint, Math.max(60, alpha - 25))
-                                  });
-                              g.setCornerRadius(dp(res, 10));
-                              g.setStroke(Math.max(1, dp(res, 1)),
-                                  withAlpha(sDarkMode ? Color.WHITE : sPrimary, sDarkMode ? 70 : 95));
-                              child.setBackground(g);
-                              child.setClipToOutline(true);
-                              final float r = dp(res, 10);
-                              child.setOutlineProvider(new ViewOutlineProvider() {
-                                  @Override public void getOutline(View view, Outline outline) {
-                                      outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), r);
-                                  }
-                              });
-                              child.setAlpha(sGlass ? 0.84f : 0.96f);
-                          }
-                      } else if (child instanceof TextView && sMonet) {
-                          TextView tv = (TextView) child;
-                          int cur = tv.getCurrentTextColor();
-                          if (Color.alpha(cur) > 0 && !isBottomNav) {
-                              tv.setTextColor(mapColor(cur));
-                          }
+                          clearBigContainers((ViewGroup) child, res, depth + 1);
+                      } else if (child instanceof ViewGroup && w >= screenW * 0.85f) {
+                          clearBigContainers((ViewGroup) child, res, depth + 1);
                       }
                   }
               }
@@ -817,27 +1144,27 @@ jobs:
         run: gradle assembleDebug --no-daemon
 
       - name: Prepare APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk BaiduImeMonetGlass-v4.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk BaiduImeMonetGlass-v6.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: baidu-ime-monet-glass-apk
-          path: BaiduImeMonetGlass-v4.apk
+          path: BaiduImeMonetGlass-v6.apk
 
       - name: Publish to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v4.0.${{ github.run_number }}
-          name: 百度莫奈液态玻璃 v4.0.${{ github.run_number }}
+          tag_name: v6.0.${{ github.run_number }}
+          name: 百度莫奈液态玻璃 v6.0.${{ github.run_number }}
           body: |
-            百度输入法定制版（com.baidu.input_oppo）LSPosed 模块 v4
-            - 修复 v3 导致打不开/崩溃的问题
-            - 去掉 Paint.setColor / View.draw 全局钩子
-            - 固定签名，后续可覆盖安装
-            - 修复底部三个白色方块
-            - 简化设置页
-          files: BaiduImeMonetGlass-v4.apk
+            百度输入法定制版（com.baidu.input_oppo）LSPosed 模块 v6
+            - 设置 App 稳定可打开，纯点击项，含一键重启百度输入法
+            - 动态壁纸取色生成 Material 色板（不再固定紫蓝）
+            - 跟随系统 / 浅色 / 深色 三种主题模式
+            - 针对 com.baidu.input.ime.turbo.KeyView 做绘制层半透明莫奈玻璃键帽 + 高光描边
+            - 窗口级模糊 + 顶部圆角玻璃底，修复底部三个白块
+          files: BaiduImeMonetGlass-v6.apk
           make_latest: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
