@@ -312,7 +312,7 @@ jobs:
                       Window w = ime.getWindow().getWindow();
                       if (w == null) return;
                       View decor = w.getDecorView();
-                      View inputView = ime.getInputView();
+                      View inputView = decor;
                       Resources res = inputView != null ? inputView.getResources() : w.getContext().getResources();
                       boolean dark = (res.getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                               == Configuration.UI_MODE_NIGHT_YES;
@@ -354,9 +354,6 @@ jobs:
                                   outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), r);
                               }
                           });
-                      }
-                      if (decor != null) {
-                          decor.setBackgroundColor(Color.TRANSPARENT);
                       }
                   } catch (Throwable t) {
                       XposedBridge.log("BaiduMonetGlass applyGlass: " + t);
