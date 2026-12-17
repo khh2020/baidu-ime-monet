@@ -1,0 +1,375 @@
+name: Build LSPosed Module
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-33 build-tools;33.0.2'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: 8.2.1
+
+      - name: Generate Android project files
+        run: |
+          mkdir -p app/src/main/java/com/baidu/monet/glass app/src/main/assets
+
+          cat > settings.gradle << 'EOF'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+                  maven { url 'https://api.xposed.info/' }
+              }
+          }
+          rootProject.name = "BaiduImeMonetGlass"
+          include ':app'
+          EOF
+
+          cat > build.gradle << 'EOF'
+          plugins {
+              id 'com.android.application' version '8.1.4' apply false
+          }
+          EOF
+
+          cat > app/build.gradle << 'EOF'
+          plugins { id 'com.android.application' }
+
+          android {
+              namespace 'com.baidu.monet.glass'
+              compileSdk 33
+
+              defaultConfig {
+                  applicationId "com.baidu.monet.glass"
+                  minSdk 26
+                  targetSdk 33
+                  versionCode 1
+                  versionName "1.0"
+              }
+
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+
+          dependencies {
+              compileOnly 'de.robv.android.xposed:api:82'
+          }
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml << 'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application android:label="百度莫奈液态玻璃" android:allowBackup="false">
+                  <meta-data android:name="xposedmodule" android:value="true" />
+                  <meta-data android:name="xposeddescription" android:value="百度输入法莫奈取色 + 液态玻璃" />
+                  <meta-data android:name="xposedminversion" android:value="93" />
+              </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/assets/xposed_init << 'EOF'
+          com.baidu.monet.glass.MainHook
+          EOF
+
+          cat > app/src/main/java/com/baidu/monet/glass/MainHook.java << 'EOF'
+          package com.baidu.monet.glass;
+
+          import android.content.Context;
+          import android.content.res.ColorStateList;
+          import android.content.res.Configuration;
+          import android.content.res.Resources;
+          import android.content.res.TypedArray;
+          import android.graphics.Color;
+          import android.graphics.Outline;
+          import android.graphics.drawable.GradientDrawable;
+          import android.os.Build;
+          import android.os.Handler;
+          import android.os.Looper;
+          import android.view.View;
+          import android.view.ViewOutlineProvider;
+          import android.view.Window;
+          import android.view.WindowManager;
+          import android.view.inputmethod.InputMethodService;
+
+          import de.robv.android.xposed.IXposedHookLoadPackage;
+          import de.robv.android.xposed.XC_MethodHook;
+          import de.robv.android.xposed.XposedBridge;
+          import de.robv.android.xposed.XposedHelpers;
+          import de.robv.android.xposed.callbacks.XC_LoadPackage;
+
+          public class MainHook implements IXposedHookLoadPackage {
+              private static final String TARGET_PKG = "com.baidu.input_oppo";
+              private static final String IME_SERVICE = "com.baidu.input_oppo.ImeService";
+              private static final ThreadLocal<Boolean> IN_MAP = ThreadLocal.withInitial(() -> false);
+
+              @Override
+              public void handleLoadPackage(final XC_LoadPackage.LoadPackageParam lpparam) {
+                  if (!TARGET_PKG.equals(lpparam.packageName)) return;
+                  XposedBridge.log("BaiduMonetGlass: hooked " + lpparam.packageName);
+
+                  hookResources();
+                  hookTypedArray();
+                  hookContext();
+                  hookParseColor();
+
+                  Class<?> imeCls = XposedHelpers.findClassIfExists(IME_SERVICE, lpparam.classLoader);
+                  if (imeCls == null) {
+                      XposedBridge.log("BaiduMonetGlass: ImeService not found");
+                      return;
+                  }
+
+                  String[] lifecycleMethods = new String[] {
+                      "onWindowShown", "onStartInputView", "initSoftKeyboardView",
+                      "initViews", "reloadSkin"
+                  };
+
+                  for (String name : lifecycleMethods) {
+                      try {
+                          XposedHelpers.findAndHookMethod(imeCls, name, new XC_MethodHook() {
+                              @Override
+                              protected void afterHookedMethod(MethodHookParam param) {
+                                  if (param.thisObject instanceof InputMethodService) {
+                                      scheduleGlass((InputMethodService) param.thisObject);
+                                  }
+                              }
+                          });
+                      } catch (Throwable ignored) {}
+                  }
+
+                  try {
+                      XposedHelpers.findAndHookMethod(imeCls, "reloadSkin", byte.class, new XC_MethodHook() {
+                          @Override protected void afterHookedMethod(MethodHookParam param) {
+                              if (param.thisObject instanceof InputMethodService) scheduleGlass((InputMethodService) param.thisObject);
+                          }
+                      });
+                      XposedHelpers.findAndHookMethod(imeCls, "reloadSkin", byte.class, boolean.class, new XC_MethodHook() {
+                          @Override protected void afterHookedMethod(MethodHookParam param) {
+                              if (param.thisObject instanceof InputMethodService) scheduleGlass((InputMethodService) param.thisObject);
+                          }
+                      });
+                  } catch (Throwable ignored) {}
+              }
+
+              private static void hookResources() {
+                  try {
+                      XposedHelpers.findAndHookMethod(Resources.class, "getColor", int.class, new ColorHook());
+                      XposedHelpers.findAndHookMethod(Resources.class, "getColor", int.class, Resources.Theme.class, new ColorHook());
+                      XposedHelpers.findAndHookMethod(Resources.class, "getColorStateList", int.class, new ColorStateListHook());
+                      XposedHelpers.findAndHookMethod(Resources.class, "getColorStateList", int.class, Resources.Theme.class, new ColorStateListHook());
+                  } catch (Throwable t) { XposedBridge.log(t); }
+              }
+
+              private static void hookContext() {
+                  try {
+                      XposedHelpers.findAndHookMethod(Context.class, "getColor", int.class, new ColorHook());
+                      XposedHelpers.findAndHookMethod(Context.class, "getColorStateList", int.class, new ColorStateListHook());
+                  } catch (Throwable t) { XposedBridge.log(t); }
+              }
+
+              private static void hookTypedArray() {
+                  try {
+                      XposedHelpers.findAndHookMethod(TypedArray.class, "getColor", int.class, int.class, new ColorHook());
+                      XposedHelpers.findAndHookMethod(TypedArray.class, "getColorStateList", int.class, new ColorStateListHook());
+                  } catch (Throwable t) { XposedBridge.log(t); }
+              }
+
+              private static void hookParseColor() {
+                  try {
+                      XposedHelpers.findAndHookMethod(Color.class, "parseColor", String.class, new XC_MethodHook() {
+                          @Override protected void afterHookedMethod(MethodHookParam param) {
+                              Object res = param.getResult();
+                              if (res instanceof Integer) {
+                                  param.setResult(mapColor((Integer) res, Resources.getSystem()));
+                              }
+                          }
+                      });
+                  } catch (Throwable t) { XposedBridge.log(t); }
+              }
+
+              private static class ColorHook extends XC_MethodHook {
+                  @Override protected void afterHookedMethod(MethodHookParam param) {
+                      Object res = param.getResult();
+                      if (!(res instanceof Integer)) return;
+                      Resources r = null;
+                      if (param.thisObject instanceof Resources) r = (Resources) param.thisObject;
+                      else if (param.thisObject instanceof Context) r = ((Context) param.thisObject).getResources();
+                      else r = Resources.getSystem();
+                      param.setResult(mapColor((Integer) res, r));
+                  }
+              }
+
+              private static class ColorStateListHook extends XC_MethodHook {
+                  @Override protected void afterHookedMethod(MethodHookParam param) {
+                      Object res = param.getResult();
+                      if (!(res instanceof ColorStateList)) return;
+                      ColorStateList csl = (ColorStateList) res;
+                      Resources r = param.thisObject instanceof Resources ? (Resources) param.thisObject : Resources.getSystem();
+                      int mapped = mapColor(csl.getDefaultColor(), r);
+                      param.setResult(ColorStateList.valueOf(mapped));
+                  }
+              }
+
+              private static int mapColor(int color, Resources res) {
+                  if (Boolean.TRUE.equals(IN_MAP.get())) return color;
+                  IN_MAP.set(true);
+                  try {
+                      if (res == null || res.getAssets() == Resources.getSystem().getAssets()) return color;
+                      int a = Color.alpha(color);
+                      if (a < 30) return color;
+
+                      boolean dark = (res.getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                              == Configuration.UI_MODE_NIGHT_YES;
+
+                      float[] hsv = new float[3];
+                      Color.colorToHSV(color, hsv);
+                      float s = hsv[1];
+                      float v = hsv[2];
+
+                      int primary = getSysColor("system_accent1_500", 0xFF6750A4);
+                      int surfaceContainer = getSysColor(dark ? "system_neutral1_800" : "system_neutral1_100",
+                              dark ? 0xFF2B2930 : 0xFFF3EDF7);
+                      int onSurface = getSysColor(dark ? "system_neutral1_50" : "system_neutral1_900",
+                              dark ? 0xFFE6E1E5 : 0xFF1D1B20);
+
+                      if (s > 0.16f) {
+                          float[] p = new float[3];
+                          Color.colorToHSV(primary, p);
+                          if (!dark && v > 0.72f) {
+                              p[1] = Math.min(p[1], 0.42f);
+                              p[2] = 0.92f;
+                          } else if (dark && v > 0.72f) {
+                              p[1] = Math.min(p[1], 0.55f);
+                              p[2] = 0.35f;
+                          } else {
+                              p[2] = dark ? 0.80f : 0.55f;
+                          }
+                          return Color.HSVToColor(a, p);
+                      }
+
+                      if (v > 0.82f) {
+                          return withAlpha(surfaceContainer, a);
+                      } else if (v < 0.28f) {
+                          return withAlpha(onSurface, a);
+                      } else {
+                          return withAlpha(surfaceContainer, a);
+                      }
+                  } finally {
+                      IN_MAP.set(false);
+                  }
+              }
+
+              private static int withAlpha(int rgb, int alpha) {
+                  return (rgb & 0x00FFFFFF) | (alpha << 24);
+              }
+
+              private static int getSysColor(String name, int fallback) {
+                  try {
+                      Resources sys = Resources.getSystem();
+                      int id = sys.getIdentifier(name, "color", "android");
+                      if (id != 0) {
+                          IN_MAP.set(true);
+                          try { return sys.getColor(id); } finally { IN_MAP.set(false); }
+                      }
+                  } catch (Throwable ignored) {}
+                  return fallback;
+              }
+
+              private static int dp(Resources res, int value) {
+                  return Math.round(value * res.getDisplayMetrics().density);
+              }
+
+              private static void scheduleGlass(final InputMethodService ime) {
+                  new Handler(Looper.getMainLooper()).postDelayed(() -> applyGlass(ime), 80);
+              }
+
+              private static void applyGlass(InputMethodService ime) {
+                  try {
+                      if (ime == null || ime.getWindow() == null) return;
+                      Window w = ime.getWindow().getWindow();
+                      if (w == null) return;
+                      View decor = w.getDecorView();
+                      View inputView = ime.getInputView();
+                      Resources res = inputView != null ? inputView.getResources() : w.getContext().getResources();
+                      boolean dark = (res.getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                              == Configuration.UI_MODE_NIGHT_YES;
+
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                          try {
+                              boolean blurEnabled = (Boolean) WindowManager.class
+                                      .getMethod("isCrossWindowBlurEnabled").invoke(null);
+                              if (blurEnabled) {
+                                  WindowManager.LayoutParams lp = w.getAttributes();
+                                  w.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+                                  lp.setBlurBehindRadius(dp(res, 28));
+                                  w.setAttributes(lp);
+                              }
+                          } catch (Throwable ignored) {}
+                      }
+
+                      int surface = getSysColor(dark ? "system_neutral1_800" : "system_neutral1_50",
+                              dark ? 0xFF2B2930 : 0xFFFEF7FF);
+                      int primary = getSysColor("system_accent1_500", 0xFF6750A4);
+
+                      int fillTop = withAlpha(dark ? 0xFF2B2930 : 0xFFFFFFFF, dark ? 195 : 215);
+                      int fillBottom = withAlpha(surface, dark ? 170 : 200);
+                      int stroke = dark ? Color.argb(75, 255, 255, 255)
+                              : Color.argb(110, Color.red(primary), Color.green(primary), Color.blue(primary));
+
+                      GradientDrawable bg = new GradientDrawable(
+                              GradientDrawable.Orientation.TOP_BOTTOM,
+                              new int[]{ fillTop, fillBottom });
+                      float r = dp(res, 22);
+                      bg.setCornerRadii(new float[]{ r, r, r, r, 0, 0, 0, 0 });
+                      bg.setStroke(Math.max(1, dp(res, 1)), stroke);
+
+                      if (inputView != null) {
+                          inputView.setBackground(bg);
+                          inputView.setClipToOutline(true);
+                          inputView.setOutlineProvider(new ViewOutlineProvider() {
+                              @Override public void getOutline(View view, Outline outline) {
+                                  outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), r);
+                              }
+                          });
+                      }
+                      if (decor != null) {
+                          decor.setBackgroundColor(Color.TRANSPARENT);
+                      }
+                  } catch (Throwable t) {
+                      XposedBridge.log("BaiduMonetGlass applyGlass: " + t);
+                  }
+              }
+          }
+          EOF
+
+      - name: Build Debug APK
+        run: gradle assembleDebug --no-daemon
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: baidu-ime-monet-glass-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
